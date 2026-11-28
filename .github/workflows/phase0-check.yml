@@ -39,7 +39,8 @@ jobs:
           cd data
           stamp="run-${{ github.run_id }}-$(date -u +%Y%m%dT%H%M%SZ)"
           printf '{"check":"phase0-access","stamp":"%s"}\n' "$stamp" > health/access-test.json
-          git -c user.name="ats-feed-monitor bot" -c user.email="noreply@users.noreply.github.com" commit -qam "Phase 0 access test $stamp" || true
+          git add health/access-test.json
+          git -c user.name="ats-feed-monitor bot" -c user.email="noreply@users.noreply.github.com" commit -qm "Phase 0 access test $stamp"
           git push -q
           rm -rf ../verify && git clone -q --depth 1 "https://x-access-token:${DATA_REPO_TOKEN}@github.com/SolDex90/career-intel-data" ../verify
           grep -q "$stamp" ../verify/health/access-test.json && echo "write + read-back: PASS"
