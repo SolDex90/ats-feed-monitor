@@ -1,0 +1,29 @@
+name: db-setup
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['db/**', '.github/workflows/db-setup.yml']
+permissions:
+  contents: read
+concurrency: db-setup
+env:
+  PGOPTIONS: "-c client_min_messages=warning"
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check secret is present (value never printed)
+        env: { DATABASE_URL: "${{ secrets.DATABASE_URL }}" }
+        run: test -n "$DATABASE_URL" || { echo "DATABASE_URL secret missing"; exit 1; }
+      - name: Apply migrations (pass 1)
+        env: { DATABASE_URL: "${{ secrets.DATABASE_URL }}" }
+        run: for f in db/migrations/*.sql; do echo "applying $f"; psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f "$f"; done
+      - name: Apply migrations again (pass 2, proves they are safe to repeat)
+        env: { DATABASE_URL: "${{ secrets.DATABASE_URL }}" }
+        run: for f in db/migrations/*.sql; do echo "re-applying $f"; psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f "$f"; done
+      - name: Verify
+        env: { DATABASE_URL: "${{ secrets.DATABASE_URL }}" }
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f db/checks/verify.sql
