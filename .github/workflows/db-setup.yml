@@ -7,8 +7,6 @@ on:
 permissions:
   contents: read
 concurrency: db-setup
-env:
-  PGOPTIONS: "-c client_min_messages=warning"
 jobs:
   migrate:
     runs-on: ubuntu-latest

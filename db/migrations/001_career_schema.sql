@@ -1,4 +1,5 @@
 -- 001: career schema (idempotent: safe to run any number of times)
+set client_min_messages = warning;
 create schema if not exists career;
 
 do $$ begin
