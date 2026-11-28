@@ -1,0 +1,51 @@
+name: phase0-check
+on: workflow_dispatch
+permissions:
+  contents: read
+concurrency: phase0-check
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
+      CONTACT_EMAIL: ${{ secrets.CONTACT_EMAIL }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Secrets present (names only)
+        run: |
+          for n in DATABASE_URL DATA_REPO_TOKEN CONTACT_EMAIL; do
+            if [ -n "${!n}" ]; then echo "$n: present"; else echo "$n: MISSING"; fi
+          done
+          test -n "$DATABASE_URL" && test -n "$DATA_REPO_TOKEN"
+      - name: Token scope (data repo yes, other repos no)
+        run: |
+          code() { curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $DATA_REPO_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$1"; }
+          d=$(code SolDex90/career-intel-data); echo "career-intel-data: HTTP $d (want 200)"
+          fail=0; [ "$d" = 200 ] || fail=1
+          for r in econ-intel sports-odds-intel chapterwise; do
+            c=$(code SolDex90/$r); echo "$r: HTTP $c (want 404, no access)"; [ "$c" = 404 ] || fail=1
+          done
+          exit $fail
+      - name: Check out private data repo
+        uses: actions/checkout@v4
+        with:
+          repository: SolDex90/career-intel-data
+          token: ${{ secrets.DATA_REPO_TOKEN }}
+          path: data
+      - name: Write test file to data repo and read it back
+        run: |
+          cd data
+          stamp="run-${{ github.run_id }}-$(date -u +%Y%m%dT%H%M%SZ)"
+          printf '{"check":"phase0-access","stamp":"%s"}\n' "$stamp" > health/access-test.json
+          git -c user.name="ats-feed-monitor bot" -c user.email="noreply@users.noreply.github.com" commit -qam "Phase 0 access test $stamp" || true
+          git push -q
+          rm -rf ../verify && git clone -q --depth 1 "https://x-access-token:${DATA_REPO_TOKEN}@github.com/SolDex90/career-intel-data" ../verify
+          grep -q "$stamp" ../verify/health/access-test.json && echo "write + read-back: PASS"
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Load settings v1 into DB
+        run: |
+          pip install -q "psycopg[binary]==3.2.3" "pyyaml==6.0.2"
+          python scripts/phase0_check.py data
