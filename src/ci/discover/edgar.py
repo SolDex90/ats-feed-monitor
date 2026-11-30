@@ -26,7 +26,7 @@ COMPANYFACTS = "https://www.sec.gov/Archives/edgar/daily-index/xbrl/companyfacts
 
 def sec_ua() -> str:
     contact = os.environ.get("CONTACT_EMAIL", "").strip()
-    return f"Career Intelligence ats-feed-monitor ({contact})" if contact else user_agent()
+    return f"ats-feed-monitor {contact}" if contact else user_agent()   # SEC format: "Name contact@domain"
 
 
 class Refused(RuntimeError):
@@ -43,8 +43,13 @@ async def download(url: str, dest: str, ua: str, attempts: int = 3, wait_s: int 
         async with httpx.AsyncClient(headers={"User-Agent": ua, "Accept-Encoding": "gzip, deflate"},
                                      timeout=900, follow_redirects=True) as cl:
             async with cl.stream("GET", url) as r:
+                if r.status_code in (403, 429):
+                    body = (await r.aread())[:4000].decode("utf-8", "ignore")
+                    t = re.search(r"<title[^>]*>(.*?)</title>|<h1[^>]*>(.*?)</h1>", body, re.I | re.S)
+                    page = " ".join((t.group(1) or t.group(2)).split())[:120] if t else ""
+                    print(json.dumps({"sec_status": r.status_code, "sec_page": page,
+                                      "waiting_minutes": wait_s // 60 if i < attempts - 1 else 0}), flush=True)
                 if r.status_code in (403, 429) and i < attempts - 1:
-                    print(json.dumps({"sec_status": r.status_code, "waiting_minutes": wait_s // 60}), flush=True)
                     await asyncio.sleep(wait_s)
                     continue
                 if r.status_code != 200:

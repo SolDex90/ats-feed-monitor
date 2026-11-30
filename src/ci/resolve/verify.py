@@ -32,7 +32,8 @@ def names_match(a: str, b: str) -> bool:
     return na == nb or (min(len(na), len(nb)) >= 4 and (na.startswith(nb) or nb.startswith(na)))
 
 
-async def greenhouse(c: PoliteClient, token: str, region: str = "us"):
+async def greenhouse(c: PoliteClient, token: str, region: str = "us", expect_name: str | None = None):
+    """expect_name: for guessed tokens, stop before the jobs call when the board name doesn't match."""
     host = "boards-api.greenhouse.io" if region == "us" else "boards-api.eu.greenhouse.io"
     r = await c.get(f"https://{host}/v1/boards/{quote(token)}")
     if not r.ok:
@@ -41,6 +42,8 @@ async def greenhouse(c: PoliteClient, token: str, region: str = "us"):
         name = r.json().get("name") or ""
     except ValueError:
         return False, {"http": r.status, "error": "not json"}
+    if expect_name is not None and not names_match(name, expect_name):
+        return False, {"http": r.status, "board_name": name, "error": "name mismatch"}
     j = await c.get(f"https://{host}/v1/boards/{quote(token)}/jobs")
     count = None
     if j.ok:

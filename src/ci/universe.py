@@ -19,7 +19,7 @@ import yaml
 
 
 def db():
-    return psycopg.connect(os.environ["DATABASE_URL"])
+    return psycopg.connect(os.environ["DATABASE_URL"], keepalives=1, keepalives_idle=30)
 
 
 def thresholds(conn) -> dict:

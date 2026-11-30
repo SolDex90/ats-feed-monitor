@@ -14,8 +14,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import time
+
+import psycopg
 
 from ..http import PoliteClient
 from . import verify
@@ -131,9 +134,9 @@ async def resolve_company(c: PoliteClient, co: dict) -> dict:
         cands = slug_candidates(co["name"], co.get("domain"))
         stem = co["domain"].lower().removeprefix("www.").split(".")[0] if co.get("domain") else None
         strong = [t for t in cands if t == stem or (len(t) >= 5 and t == cands[1 if stem else 0])]
-        for t in cands[:3]:
-            ok, info = await verify.greenhouse(c, t)
-            if ok and verify.names_match(info.get("board_name", ""), co["name"]):
+        for t in cands[:2]:
+            ok, info = await verify.greenhouse(c, t, expect_name=co["name"])
+            if ok:
                 boards.append({"ats": "greenhouse", "token": t, "region": "us",
                                "status": "ok" if (info.get("job_count") or 0) > 0 else "empty",
                                "confidence": "name_match", **info})
@@ -194,6 +197,21 @@ async def run(db, *, deadline_s: float, limit: int | None = None, retry_unresolv
     sem = asyncio.Semaphore(concurrency)
     lock = asyncio.Lock()
 
+    conn = {"db": db}
+
+    def save_retry(co, res):
+        """Neon can drop a long-lived connection; reconnect once and retry."""
+        try:
+            save(conn["db"], co, res)
+        except psycopg.OperationalError:
+            try:
+                conn["db"].close()
+            except Exception:
+                pass
+            conn["db"] = psycopg.connect(os.environ["DATABASE_URL"], keepalives=1, keepalives_idle=30)
+            stats["reconnects"] = stats.get("reconnects", 0) + 1
+            save(conn["db"], co, res)
+
     async with PoliteClient() as c:
         async def one(co):
             async with sem:
@@ -205,7 +223,7 @@ async def run(db, *, deadline_s: float, limit: int | None = None, retry_unresolv
                 except Exception as e:  # never let one company stop the run
                     res = {"status": "unresolved", "notes": f"error {type(e).__name__}", "boards": [], "careers_url": None}
                 async with lock:
-                    await asyncio.to_thread(save, db, co, res)
+                    await asyncio.to_thread(save_retry, co, res)
                     stats["done"] += 1
                     stats["resolved"] += res["status"] == "resolved"
                     if stats["done"] % 100 == 0:
