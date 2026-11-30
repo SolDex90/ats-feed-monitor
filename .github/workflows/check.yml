@@ -1,0 +1,18 @@
+name: check
+# Manual accuracy spot-check (counts and pass/fail only in the log).
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      CONTACT_EMAIL: ${{ secrets.CONTACT_EMAIL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -q "httpx==0.28.1" "psycopg[binary]==3.2.3" "pyyaml==6.0.2"
+      - run: python scripts/accuracy_check.py
