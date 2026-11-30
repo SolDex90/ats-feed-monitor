@@ -1,0 +1,53 @@
+import asyncio, os, sys
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+import httpx
+from ci.http import PoliteClient
+from ci.resolve import resolver
+
+def client(routes):
+    def handler(req):
+        if req.url.path == "/robots.txt":
+            return httpx.Response(404)
+        key = f"{req.url.host}{req.url.path}"
+        if key in routes:
+            body = routes[key]
+            return httpx.Response(200, json=body) if not isinstance(body, str) else httpx.Response(200, text=body)
+        return httpx.Response(404, text="nope")
+    c = PoliteClient()
+    c.min_interval = 0.0
+    c.client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    return c
+
+def run(c, co):
+    async def go():
+        try:
+            return await resolver.resolve_company(c, co)
+        finally:
+            await c.close()
+    return asyncio.run(go())
+
+def test_linked_from_site():
+    c = client({"acme.com/careers": '<a href="https://boards.greenhouse.io/acmeco">Jobs</a>',
+                "boards-api.greenhouse.io/v1/boards/acmeco": {"name": "Acme"},
+                "boards-api.greenhouse.io/v1/boards/acmeco/jobs": {"jobs": [{"id": 1}]}})
+    r = run(c, {"id": 1, "name": "Acme Inc", "domain": "acme.com"})
+    assert r["status"] == "resolved"
+    b = r["boards"][0]
+    assert (b["ats"], b["token"], b["confidence"], b["status"]) == ("greenhouse", "acmeco", "linked_from_site", "ok")
+
+def test_greenhouse_guess_needs_name_match():
+    c = client({"boards-api.greenhouse.io/v1/boards/widget": {"name": "Some Other Co"},
+                "boards-api.greenhouse.io/v1/boards/widget/jobs": {"jobs": []}})
+    r = run(c, {"id": 2, "name": "Widget", "domain": "widget.io"})
+    assert r["status"] == "unresolved"
+
+def test_lever_token_match_on_domain_stem():
+    c = client({"api.lever.co/v0/postings/zeta": [{"id": "x"}]})
+    r = run(c, {"id": 3, "name": "Zeta Global Holdings", "domain": "zeta.com"})
+    assert r["status"] == "resolved" and r["boards"][0]["confidence"] == "token_match"
+
+def test_workday_detect_and_verify():
+    c = client({"acme.com/careers": '<a href="https://acme.wd5.myworkdayjobs.com/en-US/External">x</a>',
+                "acme.wd5.myworkdayjobs.com/wday/cxs/acme/External/jobs": {"total": 42, "jobPostings": []}})
+    r = run(c, {"id": 4, "name": "Acme", "domain": "acme.com"})
+    assert r["status"] == "resolved" and r["boards"][0]["ats"] == "workday" and r["boards"][0]["job_count"] == 42

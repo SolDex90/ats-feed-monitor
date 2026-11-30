@@ -1,0 +1,31 @@
+# SEC SIC codes that define the public-company universe, with industry tags.
+# Initial list from the plan; the owner reviews it in Phase 1 (decision D9).
+codes:
+  3570: [technology]                       # computer & office equipment
+  3571: [technology]                       # electronic computers
+  3572: [technology, cloud_data_infra]     # computer storage devices
+  3575: [technology]                       # computer terminals
+  3576: [technology, networking_telecom_tech]   # computer communications equipment
+  3577: [technology]                       # computer peripheral equipment, NEC
+  3578: [technology, fintech_software]     # calculating & accounting machines (payments hardware)
+  3579: [technology]                       # office machines, NEC
+  3661: [networking_telecom_tech]          # telephone & telegraph apparatus
+  3663: [networking_telecom_tech]          # radio & TV broadcasting & communications equipment
+  3669: [networking_telecom_tech]          # communications equipment, NEC
+  3672: [semiconductors]                   # printed circuit boards
+  3674: [semiconductors]                   # semiconductors & related devices
+  3825: [semiconductors]                   # instruments for measuring electricity (test & measurement)
+  4813: [networking_telecom_tech]          # telephone communications (no radiotelephone)
+  4899: [networking_telecom_tech]          # communications services, NEC
+  7370: [technology, enterprise_software]  # computer programming, data processing
+  7371: [technology, it_services]          # computer programming services
+  7372: [technology, enterprise_software]  # prepackaged software
+  7373: [technology, it_services]          # computer integrated systems design
+  7374: [technology, cloud_data_infra]     # computer processing & data preparation
+  7375: [technology]                       # information retrieval services
+  7376: [technology, it_services]          # computer facilities management
+  7377: [technology]                       # computer rental & leasing
+  7378: [technology, it_services]          # computer maintenance & repair
+  7379: [technology, it_services]          # computer related services, NEC
+# Exchanges counted as "listed". OTC-only companies are left out (very small, rarely hire enterprise sellers).
+exchanges: [NYSE, Nasdaq, NYSE American, NYSE MKT, NYSE Arca, CBOE, BATS]

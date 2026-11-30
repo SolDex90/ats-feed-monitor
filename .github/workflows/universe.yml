@@ -1,0 +1,57 @@
+name: universe
+on:
+  workflow_dispatch:
+    inputs:
+      steps:
+        description: "Comma-separated: edgar,seeds,resolve,report"
+        default: "edgar,seeds,resolve,report"
+      minutes:
+        description: "Resolver time budget in minutes"
+        default: "300"
+      retry:
+        description: "Retry unresolved companies (true/false)"
+        default: "false"
+permissions:
+  contents: read
+concurrency: universe
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      CONTACT_EMAIL: ${{ secrets.CONTACT_EMAIL }}
+      PYTHONPATH: src
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out private data repo
+        uses: actions/checkout@v4
+        with:
+          repository: SolDex90/career-intel-data
+          token: ${{ secrets.DATA_REPO_TOKEN }}
+          path: data
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -q "httpx==0.28.1" "psycopg[binary]==3.2.3" "pyyaml==6.0.2"
+      - name: Apply migrations
+        run: for f in db/migrations/*.sql; do psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f "$f"; done
+      - name: EDGAR public companies
+        if: contains(inputs.steps, 'edgar')
+        run: python -m ci.universe edgar data
+      - name: Private lists and must-include
+        if: contains(inputs.steps, 'seeds')
+        run: python -m ci.universe seeds data
+      - name: Resolve job boards
+        if: contains(inputs.steps, 'resolve')
+        run: python -m ci.universe resolve data --minutes "${{ inputs.minutes }}" ${{ inputs.retry == 'true' && '--retry' || '' }}
+      - name: Coverage report
+        if: always() && contains(inputs.steps, 'report')
+        run: python -m ci.universe report data
+      - name: Save report to private data repo
+        if: always() && contains(inputs.steps, 'report')
+        run: |
+          cd data
+          git add reports || true
+          if git diff --cached --quiet; then echo "no report changes"; exit 0; fi
+          git -c user.name="ats-feed-monitor bot" -c user.email="noreply@users.noreply.github.com" commit -qm "Coverage report ${{ github.run_id }}"
+          git push -q

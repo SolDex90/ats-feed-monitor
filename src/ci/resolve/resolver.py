@@ -1,0 +1,178 @@
+"""Find and verify each company's job board.
+
+Order per company:
+ 1. Careers pages on the company's own site (robots.txt obeyed): /careers, careers.<domain>,
+    /jobs, jobs.<domain>, then careers links found on the homepage. ATS links found there
+    are verified through the ATS's official public API (confidence 'linked_from_site').
+ 2. If nothing verified: guess board tokens against the Greenhouse, Lever and Ashby public
+    APIs. Greenhouse guesses must return a board whose name matches the company
+    ('name_match'); Lever/Ashby guesses must equal the domain stem or the full company
+    slug ('token_match'). A 404 means no board.
+Results are written per company, so the run can stop at a deadline and resume later.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+
+from ..http import PoliteClient
+from . import verify
+from .patterns import career_links, find_hits, slug_candidates
+
+VERIFIABLE = set(verify.VERIFIERS)
+
+
+async def _fetch_careers(c: PoliteClient, domain: str):
+    """Return (texts, careers_url, blocked) from the company's own site."""
+    d = domain.lower().removeprefix("www.")
+    texts: list[str] = []
+    careers_url = None
+    blocked = False
+    tried: set[str] = set()
+
+    async def grab(url):
+        nonlocal careers_url, blocked
+        if url in tried:
+            return None
+        tried.add(url)
+        r = await c.get(url)
+        if r.status == -2:
+            blocked = True
+            return None
+        if r.ok:
+            texts.extend([r.final_url, r.text])
+            careers_url = careers_url or r.final_url
+            return r
+        return None
+
+    for url in (f"https://{d}/careers", f"https://careers.{d}", f"https://{d}/jobs", f"https://jobs.{d}"):
+        await grab(url)
+        if find_hits(*texts):
+            return texts, careers_url, blocked
+    home = await c.get(f"https://{d}/") if f"https://{d}/" not in tried else None
+    if home is not None:
+        if home.status == -2:
+            blocked = True
+        elif home.ok:
+            texts.extend([home.final_url])
+            for link in career_links(home.text, home.final_url, limit=2):
+                r = await grab(link)
+                if r is not None:
+                    for sub in career_links(r.text, r.final_url, limit=1):
+                        await grab(sub)
+                if find_hits(*texts):
+                    break
+            texts.append(home.text)   # footer links on the homepage itself
+    return texts, careers_url, blocked
+
+
+async def resolve_company(c: PoliteClient, co: dict) -> dict:
+    """co: {id, name, domain}. Returns {status, notes, boards:[...], careers_url}."""
+    boards: list[dict] = []
+    notes: list[str] = []
+    careers_url = None
+    blocked = False
+    if co.get("domain"):
+        texts, careers_url, blocked = await _fetch_careers(c, co["domain"])
+        hits = find_hits(*texts)
+        for h in hits[:6]:
+            if h.ats in VERIFIABLE:
+                ok, info = await verify.VERIFIERS[h.ats](c, h.token, h.region)
+                if ok:
+                    boards.append({"ats": h.ats, "token": h.token, "region": h.region,
+                                   "status": "ok" if (info.get("job_count") or 0) > 0 else "empty",
+                                   "confidence": "linked_from_site", **info})
+                else:
+                    notes.append(f"{h.ats}:{h.token} failed verify ({info.get('http')})")
+            else:
+                boards.append({"ats": h.ats, "token": h.token, "region": h.region,
+                               "status": "unverified", "confidence": "linked_from_site"})
+        if blocked:
+            notes.append("careers site behind a bot challenge (skipped)")
+    else:
+        notes.append("no website on file")
+
+    if not any(b["status"] in ("ok", "empty") for b in boards):
+        cands = slug_candidates(co["name"], co.get("domain"))
+        stem = co["domain"].lower().removeprefix("www.").split(".")[0] if co.get("domain") else None
+        strong = [t for t in cands if t == stem or (len(t) >= 5 and t == cands[1 if stem else 0])]
+        for t in cands[:3]:
+            ok, info = await verify.greenhouse(c, t)
+            if ok and verify.names_match(info.get("board_name", ""), co["name"]):
+                boards.append({"ats": "greenhouse", "token": t, "region": "us",
+                               "status": "ok" if (info.get("job_count") or 0) > 0 else "empty",
+                               "confidence": "name_match", **info})
+                break
+        if not any(b["status"] in ("ok", "empty") for b in boards):
+            for ats in ("lever", "ashby"):
+                for t in strong:
+                    ok, info = await verify.VERIFIERS[ats](c, t)
+                    if ok and (info.get("job_count") or 0) > 0:
+                        boards.append({"ats": ats, "token": t, "region": "us", "status": "ok",
+                                       "confidence": "token_match", **info})
+                        break
+                if any(b["status"] == "ok" for b in boards):
+                    break
+
+    verified = any(b["status"] in ("ok", "empty") for b in boards)
+    status = ("resolved" if verified else "blocked" if blocked else
+              "no_site" if not co.get("domain") and not boards else "unresolved")
+    return {"status": status, "notes": "; ".join(notes)[:900], "boards": boards, "careers_url": careers_url}
+
+
+def save(db, co: dict, res: dict):
+    cur = db.cursor()
+    for b in res["boards"]:
+        cur.execute(
+            """insert into career.boards (company_id, ats, token, region, status, board_name, confidence,
+                   verified_at, careers_url, last_job_count, discovered_via, robots_ok)
+               values (%s,%s,%s,%s,%s,%s,%s, case when %s in ('ok','empty') then now() end, %s, %s, 'resolver', true)
+               on conflict (ats, token) do update set
+                   status = excluded.status, board_name = coalesce(excluded.board_name, career.boards.board_name),
+                   verified_at = coalesce(excluded.verified_at, career.boards.verified_at),
+                   last_job_count = coalesce(excluded.last_job_count, career.boards.last_job_count),
+                   careers_url = coalesce(excluded.careers_url, career.boards.careers_url)
+               where career.boards.company_id = excluded.company_id""",
+            (co["id"], b["ats"], b["token"], b.get("region"), b["status"], b.get("board_name"),
+             b.get("confidence"), b["status"], res.get("careers_url"), b.get("job_count")))
+    cur.execute("""update career.companies set resolve_status=%s, resolve_attempted_at=now(), resolve_notes=%s
+                   where id=%s""", (res["status"], res["notes"], co["id"]))
+    db.commit()
+
+
+async def run(db, *, deadline_s: float, limit: int | None = None, retry_unresolved: bool = False,
+              concurrency: int = 48) -> dict:
+    cur = db.cursor()
+    where = "resolve_attempted_at is null" + (" or resolve_status in ('unresolved','blocked')" if retry_unresolved else "")
+    cur.execute(f"""select id, name, domain from career.companies
+                    where status in ('active','review') and ({where})
+                    order by must_include desc, (size_band in ('large','mid')) desc, id
+                    {'limit %d' % limit if limit else ''}""")
+    todo = [{"id": r[0], "name": r[1], "domain": r[2]} for r in cur.fetchall()]
+    stop_at = time.monotonic() + deadline_s
+    stats = {"queued": len(todo), "done": 0, "resolved": 0, "stopped_early": False}
+    sem = asyncio.Semaphore(concurrency)
+    lock = asyncio.Lock()
+
+    async with PoliteClient() as c:
+        async def one(co):
+            async with sem:
+                if time.monotonic() > stop_at:
+                    stats["stopped_early"] = True
+                    return
+                try:
+                    res = await resolve_company(c, co)
+                except Exception as e:  # never let one company stop the run
+                    res = {"status": "unresolved", "notes": f"error {type(e).__name__}", "boards": [], "careers_url": None}
+                async with lock:
+                    await asyncio.to_thread(save, db, co, res)
+                    stats["done"] += 1
+                    stats["resolved"] += res["status"] == "resolved"
+                    if stats["done"] % 100 == 0:
+                        print(json.dumps({"progress": stats["done"], "resolved": stats["resolved"],
+                                          "requests": c.requests_made}), flush=True)
+
+        await asyncio.gather(*(one(co) for co in todo))
+        stats["requests"] = c.requests_made
+    return stats
