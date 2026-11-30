@@ -7,11 +7,15 @@ from ci.http import user_agent, UA_TOKEN
 from ci.discover.edgar import sec_ua
 
 async def main(urls):
-    for ua_name, ua in (("crawler UA", user_agent()), ("SEC-format UA", sec_ua())):
+    for ua_name, ua in (("crawler UA", user_agent()),):
         async with httpx.AsyncClient(headers={"User-Agent": ua}, timeout=30, follow_redirects=True) as c:
             for u in urls:
                 p = urlsplit(u); robots = f"{p.scheme}://{p.netloc}/robots.txt"
-                r = await c.get(robots)
+                try:
+                    r = await c.get(robots)
+                except httpx.HTTPError as e:
+                    print(f"[{ua_name}] {robots} -> error {type(e).__name__}")
+                    continue
                 rp = urllib.robotparser.RobotFileParser()
                 if r.status_code < 400: rp.parse(r.text.splitlines())
                 verdict = rp.can_fetch(UA_TOKEN, u) if r.status_code < 400 else f"robots HTTP {r.status_code}"
