@@ -74,25 +74,53 @@ async def _fetch_careers(c: PoliteClient, domain: str):
 TITLE = re.compile(r"<title[^>]*>(.*?)</title>|property=[\"']og:site_name[\"']\s+content=[\"']([^\"']+)", re.I | re.S)
 
 
-async def guess_domain(c: PoliteClient, name: str) -> str | None:
-    """Try <slug>.com / <slug-with-hyphens>.com / <slug>.ai; accept only if the homepage title names the company."""
+def _core_words(name: str) -> list[str]:
     cands = slug_candidates(name, None)
-    joined = cands[0] if cands else ""
     hyph = next((x for x in cands if "-" in x), None)
-    words = [w for w in re.split(r"[^a-z0-9]+", verify.norm_words(name)) if w][:2]
-    need = "".join(words)
-    if len(need) < 3:
+    return hyph.split("-") if hyph else ([cands[0]] if cands else [])
+
+
+async def guess_domain(c: PoliteClient, name: str) -> str | None:
+    """Try <core>.com, <core-with-hyphens>.com, <first word>.com (and .ai only for names with 'AI').
+    Accept only if the homepage title or og:site_name contains the company's core name."""
+    core = _core_words(name)
+    if not core:
         return None
-    for d in [f"{joined}.com", f"{hyph}.com" if hyph else None, f"{joined}.ai"]:
-        if not d:
-            continue
+    joined = "".join(core)
+    first = core[0]
+    tries = [f"{joined}.com"]
+    if len(core) > 1:
+        tries += [f"{'-'.join(core)}.com", f"{first}.com"]
+    if re.search(r"\bai\b", name.lower()):
+        tries.append(f"{joined}.ai")
+    # the title must contain the joined core name, or the first word when it is distinctive (5+ letters)
+    needs = [joined] + ([first] if len(core) > 1 and len(first) >= 5 else [])
+    if len(joined) < 3:
+        return None
+    for d in dict.fromkeys(tries):
         r = await c.get(f"https://{d}/")
         if not r.ok:
             continue
-        titles = " ".join(a or b for a, b in TITLE.findall(r.text[:200000]))
-        if need in re.sub(r"[^a-z0-9]", "", titles.lower()):
+        titles = re.sub(r"[^a-z0-9]", "", " ".join(a or b for a, b in TITLE.findall(r.text[:200000])).lower())
+        if any(n in titles for n in needs):
             return d
     return None
+
+
+def load_hints(path: str = "config/board_hints.csv") -> dict[str, list[tuple[str, str, str]]]:
+    """Known board tokens for large companies whose careers pages are script-rendered.
+    Every hint is still verified through the ATS's public API before it is saved."""
+    import csv
+    import os as _os
+    out: dict[str, list[tuple[str, str, str]]] = {}
+    if not _os.path.exists(path):
+        return out
+    for r in csv.DictReader(open(path)):
+        out.setdefault(verify.norm(r["company"]), []).append((r["ats"], r["token"], r.get("region") or "us"))
+    return out
+
+
+HINTS: dict = {}
 
 
 async def resolve_company(c: PoliteClient, co: dict) -> dict:
@@ -129,6 +157,17 @@ async def resolve_company(c: PoliteClient, co: dict) -> dict:
             notes.append("careers site behind a bot challenge (skipped)")
     else:
         notes.append("no website on file")
+
+    for ats, token, region in HINTS.get(verify.norm(co["name"]), []):
+        if any(b["status"] in ("ok", "empty") for b in boards):
+            break
+        ok, info = await verify.VERIFIERS[ats](c, token, region)
+        if ok:
+            boards.append({"ats": ats, "token": token, "region": region,
+                           "status": "ok" if (info.get("job_count") or 0) > 0 else "empty",
+                           "confidence": "known_token", **info})
+        else:
+            notes.append(f"hint {ats} failed verify ({info.get('http')})")
 
     if not any(b["status"] in ("ok", "empty") for b in boards):
         cands = slug_candidates(co["name"], co.get("domain"))
@@ -184,9 +223,14 @@ def save(db, co: dict, res: dict):
 
 
 async def run(db, *, deadline_s: float, limit: int | None = None, retry_unresolved: bool = False,
-              concurrency: int = 48) -> dict:
+              concurrency: int = 48, reguess: bool = False) -> dict:
+    HINTS.update(load_hints())
     cur = db.cursor()
-    where = "resolve_attempted_at is null" + (" or resolve_status in ('unresolved','blocked')" if retry_unresolved else "")
+    if reguess:   # forget unverified guessed websites so the improved guesser runs again
+        cur.execute("""update career.companies set domain=null
+                       where resolve_notes like '%%checked guess%%' and resolve_status <> 'resolved'""")
+        db.commit()
+    where = "resolve_attempted_at is null" + (" or resolve_status in ('unresolved','blocked','no_site')" if retry_unresolved else "")
     cur.execute(f"""select id, name, domain from career.companies
                     where status in ('active','review') and ({where})
                     order by must_include desc, (size_band in ('large','mid')) desc, id

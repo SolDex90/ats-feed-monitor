@@ -75,3 +75,21 @@ def test_smartrecruiters_robots_disallow_recorded():
     c.client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     r = run(c, {"id": 7, "name": "Acme", "domain": "acme.com"})
     assert any(b["ats"] == "smartrecruiters" and b["status"] == "robots_disallow" for b in r["boards"])
+
+def test_hint_is_verified_before_saving():
+    resolver.HINTS.clear()
+    resolver.HINTS["bigco"] = [("lever", "bigco-real", "us"), ("lever", "bigco-bad", "us")]
+    c = client({"api.lever.co/v0/postings/bigco-real": [{"id": 1}]})
+    r = run(c, {"id": 3, "name": "BigCo Inc", "domain": None})
+    resolver.HINTS.clear()
+    assert r["status"] == "resolved"
+    assert r["boards"][0]["confidence"] == "known_token" and r["boards"][0]["token"] == "bigco-real"
+
+def test_guess_domain_uses_core_name():
+    c = client({"ciscosystems.com/": "x", "cisco.com/": "<title>Cisco - Networking</title>"})
+    async def go():
+        try:
+            return await resolver.guess_domain(c, "CISCO SYSTEMS, INC.")
+        finally:
+            await c.close()
+    assert asyncio.run(go()) == "cisco.com"

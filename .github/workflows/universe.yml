@@ -45,7 +45,7 @@ jobs:
         run: python -m ci.universe seeds data
       - name: Resolve job boards
         if: contains(inputs.steps, 'resolve')
-        run: python -m ci.universe resolve data --minutes "${{ inputs.minutes }}" ${{ inputs.retry == 'true' && '--retry' || '' }}
+        run: python -m ci.universe resolve data --minutes "${{ inputs.minutes }}" ${{ inputs.retry == 'true' && '--retry --reguess' || '' }}
       - name: Coverage report
         if: always() && contains(inputs.steps, 'report')
         run: python -m ci.universe report data

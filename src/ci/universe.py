@@ -66,7 +66,7 @@ def cmd_resolve(args):
     from .resolve import resolver
     with db() as conn:
         stats = asyncio.run(resolver.run(conn, deadline_s=args.minutes * 60, limit=args.limit,
-                                         retry_unresolved=args.retry))
+                                         retry_unresolved=args.retry, reguess=args.reguess))
     print(json.dumps(stats), flush=True)
 
 
@@ -86,6 +86,7 @@ def main():
     p.add_argument("--minutes", type=float, default=300)
     p.add_argument("--limit", type=int, default=None)
     p.add_argument("--retry", action="store_true")
+    p.add_argument("--reguess", action="store_true")
     a = p.parse_args()
     {"edgar": cmd_edgar, "seeds": cmd_seeds, "resolve": cmd_resolve, "report": cmd_report}[a.command](a)
 

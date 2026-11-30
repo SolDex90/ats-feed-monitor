@@ -1,0 +1,20 @@
+company,ats,token,region
+NVIDIA Corp,workday,nvidia|wd5|NVIDIAExternalCareerSite,us
+Salesforce Inc,workday,salesforce|wd12|External_Career_Site,us
+Adobe Inc,workday,adobe|wd5|external_experienced,us
+Intel Corp,workday,intel|wd1|External,us
+Dell Technologies Inc,workday,dell|wd1|External,us
+HP Inc,workday,hp|wd5|ExternalCareerSite,us
+Hewlett Packard Enterprise Co,workday,hpe|wd5|Jobsathpe,us
+Workday Inc,workday,workday|wd5|Workday,us
+CrowdStrike Holdings Inc,workday,crowdstrike|wd5|crowdstrikecareers,us
+Autodesk Inc,workday,autodesk|wd1|Ext,us
+Broadcom Inc,workday,broadcom|wd1|External_Career,us
+Micron Technology Inc,workday,micron|wd1|External,us
+Analog Devices Inc,workday,analogdevices|wd1|External,us
+Qualcomm Inc,workday,qualcomm|wd5|External,us
+Zoom Communications Inc,workday,zoom|wd5|Zoom,us
+Zoom Video Communications Inc,workday,zoom|wd5|Zoom,us
+Motorola Solutions Inc,workday,motorolasolutions|wd5|Careers,us
+Snowflake Inc,ashby,snowflake,us
+Snowflake Inc,greenhouse,snowflake,us
