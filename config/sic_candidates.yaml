@@ -1,0 +1,21 @@
+# Candidate SIC codes for the owner's review (decision D9). Not used until approved and moved to sic_codes.yaml.
+codes:
+  3559: [semiconductors]                   # special industry machinery (semiconductor equipment, e.g. wafer tools)
+  3651: [technology]                       # household audio & video equipment (consumer electronics)
+  3670: [semiconductors]                   # electronic components & accessories
+  3678: [semiconductors]                   # electronic connectors
+  3679: [semiconductors]                   # electronic components, NEC
+  3812: [technology]                       # search, detection, navigation, guidance systems (defense tech)
+  3823: [technology]                       # industrial instruments for measurement & control
+  3826: [technology]                       # laboratory analytical instruments
+  3827: [semiconductors]                   # optical instruments & lenses (incl. chip inspection)
+  3829: [technology]                       # measuring & controlling devices, NEC
+  3845: [health_it]                        # electromedical & electrotherapeutic apparatus
+  4812: [networking_telecom_tech]          # radiotelephone communications (wireless carriers)
+  4841: [networking_telecom_tech]          # cable & other pay television services
+  5045: [technology, it_services]          # wholesale: computers, peripherals & software (IT resellers)
+  5961: [technology]                       # catalog & mail-order (large e-commerce platforms)
+  6199: [fintech_software]                 # finance services (many fintechs file here)
+  7380: [technology]                       # miscellaneous business services
+  7389: [technology, martech_adtech]       # business services, NEC (many SaaS, payments, marketplaces)
+  8742: [it_services]                      # management consulting services (tech consultancies)

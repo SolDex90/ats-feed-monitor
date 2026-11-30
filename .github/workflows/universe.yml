@@ -46,6 +46,9 @@ jobs:
       - name: Resolve job boards
         if: contains(inputs.steps, 'resolve')
         run: python -m ci.universe resolve data --minutes "${{ inputs.minutes }}" ${{ inputs.retry == 'true' && '--retry --reguess' || '' }}
+      - name: SIC candidate preview
+        if: contains(inputs.steps, 'sicpreview')
+        run: python scripts/sic_preview.py data
       - name: Coverage report
         if: always() && contains(inputs.steps, 'report')
         run: python -m ci.universe report data
@@ -53,7 +56,7 @@ jobs:
         if: always() && contains(inputs.steps, 'report')
         run: |
           cd data
-          git add reports || true
+          git add reports watchlist || true
           if git diff --cached --quiet; then echo "no report changes"; exit 0; fi
           git -c user.name="ats-feed-monitor bot" -c user.email="noreply@users.noreply.github.com" commit -qm "Coverage report ${{ github.run_id }}"
           git push -q
