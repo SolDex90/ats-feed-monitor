@@ -65,4 +65,4 @@ jobs:
           for p in reports watchlist seeds/formd_candidates.csv; do [ -e "$p" ] && git add "$p"; done; true
           if git diff --cached --quiet; then echo "no report changes"; exit 0; fi
           git -c user.name="ats-feed-monitor bot" -c user.email="noreply@users.noreply.github.com" commit -qm "Coverage report ${{ github.run_id }}"
-          git push -q
+          git pull -q --rebase && git push -q
