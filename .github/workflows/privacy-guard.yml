@@ -1,0 +1,16 @@
+name: privacy-guard
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Block private files and email addresses in this public repo
+        run: |
+          bad=$(git ls-files | grep -iE '(^|/)(profile|settings|resume)[^/]*\.(ya?ml|json|txt|pdf|docx?)$|(^|/)\.env' | grep -v '^config/defaults.yaml$' || true)
+          if [ -n "$bad" ]; then echo "Private-looking files found:"; echo "$bad"; exit 1; fi
+          if git grep -nIE '[A-Za-z0-9._%+-]+@(gmail|yahoo|outlook|hotmail|icloud)\.com' -- . ':!.github/workflows/privacy-guard.yml'; then echo "Personal email address found"; exit 1; fi
+          echo "privacy guard: PASS"

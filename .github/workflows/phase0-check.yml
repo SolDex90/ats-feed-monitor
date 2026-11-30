@@ -50,3 +50,5 @@ jobs:
         run: |
           pip install -q "psycopg[binary]==3.2.3" "pyyaml==6.0.2"
           python scripts/phase0_check.py data
+      - name: Load private profile into DB
+        run: python scripts/load_profile.py data
