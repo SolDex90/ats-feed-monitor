@@ -16,6 +16,9 @@ async def main(urls):
                 if r.status_code < 400: rp.parse(r.text.splitlines())
                 verdict = rp.can_fetch(UA_TOKEN, u) if r.status_code < 400 else f"robots HTTP {r.status_code}"
                 print(f"[{ua_name}] {robots} -> HTTP {r.status_code}; allowed({u}) = {verdict}")
+                if r.status_code >= 400:
+                    import re as _re
+                    print("   body: " + _re.sub(r"\s+", " ", _re.sub(r"<[^>]+>", " ", r.text))[:400])
                 if r.status_code < 400:
                     lines = [l for l in r.text.splitlines() if l.strip()][:40]
                     print("   " + "\n   ".join(lines))
