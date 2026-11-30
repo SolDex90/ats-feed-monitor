@@ -87,14 +87,13 @@ async def guess_domain(c: PoliteClient, name: str) -> str | None:
     if not core:
         return None
     joined = "".join(core)
-    first = core[0]
     tries = [f"{joined}.com"]
     if len(core) > 1:
-        tries += [f"{'-'.join(core)}.com", f"{first}.com"]
+        tries.append(f"{'-'.join(core)}.com")
     if re.search(r"\bai\b", name.lower()):
         tries.append(f"{joined}.ai")
-    # the title must contain the joined core name, or the first word when it is distinctive (5+ letters)
-    needs = [joined] + ([first] if len(core) > 1 and len(first) >= 5 else [])
+    # the title must contain the full core name (first-word matches gave false hits, e.g. "advanced.com")
+    needs = [joined]
     if len(joined) < 3:
         return None
     for d in dict.fromkeys(tries):
