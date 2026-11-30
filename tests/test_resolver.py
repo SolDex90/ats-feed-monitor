@@ -93,3 +93,17 @@ def test_guess_domain_uses_core_name():
         finally:
             await c.close()
     assert asyncio.run(go()) == "cisco.com"
+
+def test_new_hiring_systems_verify():
+    from ci.resolve import verify
+    c = client({"apply.workable.com/api/v1/widget/accounts/acme": {"name": "Acme", "jobs": [{"shortcode": "AB1", "title": "AE", "url": "https://apply.workable.com/acme/j/AB1"}]},
+                "acme.recruitee.com/api/offers/": {"offers": []},
+                "acme.bamboohr.com/careers/list": {"result": [{"id": 7, "jobOpeningName": "AE"}]}})
+    async def go():
+        try:
+            return [await verify.VERIFIERS[a](c, "acme") for a in ("workable", "recruitee", "bamboohr")]
+        finally:
+            await c.close()
+    res = asyncio.run(go())
+    assert [r[0] for r in res] == [True, True, True]
+    assert [r[1]["job_count"] for r in res] == [1, 0, 1]

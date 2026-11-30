@@ -129,4 +129,77 @@ async def workday(c: PoliteClient, token: str, region: str = "us", max_pages: in
     return True, out, {"http": 200, "total": total, "complete": complete}
 
 
-CONNECTORS = {"greenhouse": greenhouse, "lever": lever, "ashby": ashby, "workday": workday}
+async def workable(c: PoliteClient, token: str, region: str = "us"):
+    r = await c.get(f"https://apply.workable.com/api/v1/widget/accounts/{quote(token)}")
+    if not r.ok:
+        return False, [], {"http": r.status, "error": r.error}
+    try:
+        data = r.json()
+    except ValueError:
+        return False, [], {"http": r.status, "error": "not json"}
+    jobs = data.get("jobs") if isinstance(data, dict) else None
+    if not isinstance(jobs, list):
+        return False, [], {"http": r.status, "error": "unexpected shape"}
+    out = []
+    for j in jobs:
+        loc = ", ".join(x for x in (j.get("city"), j.get("state"), j.get("country")) if x)
+        out.append({"ats_job_id": str(j.get("shortcode") or j.get("id")), "title": (j.get("title") or "").strip(),
+                    "department": j.get("department"), "location_raw": loc,
+                    "remote_hint": "remote" if j.get("telecommuting") else None,
+                    "apply_url": j.get("application_url") or j.get("url") or "", "posting_url": j.get("url"),
+                    "posted_at": j.get("published_on") or j.get("created_at"), "comp": None})
+    return True, out, {"http": r.status, "board_name": data.get("name")}
+
+
+async def recruitee(c: PoliteClient, token: str, region: str = "us"):
+    r = await c.get(f"https://{quote(token)}.recruitee.com/api/offers/")
+    if not r.ok:
+        return False, [], {"http": r.status, "error": r.error}
+    try:
+        data = r.json()
+    except ValueError:
+        return False, [], {"http": r.status, "error": "not json"}
+    offers = data.get("offers") if isinstance(data, dict) else None
+    if not isinstance(offers, list):
+        return False, [], {"http": r.status, "error": "unexpected shape"}
+    out = []
+    for j in offers:
+        sal = j.get("salary") or {}
+        comp = None
+        if sal.get("min") or sal.get("max"):
+            comp = {"min": sal.get("min"), "max": sal.get("max"), "currency": sal.get("currency"),
+                    "period": sal.get("period"), "source": "structured"}
+        out.append({"ats_job_id": str(j.get("id")), "title": (j.get("title") or "").strip(),
+                    "department": j.get("department"), "location_raw": j.get("location") or "",
+                    "remote_hint": "remote" if j.get("remote") else None,
+                    "apply_url": j.get("careers_apply_url") or j.get("careers_url") or "",
+                    "posting_url": j.get("careers_url"), "posted_at": j.get("published_at"), "comp": comp})
+    return True, out, {"http": r.status}
+
+
+async def bamboohr(c: PoliteClient, token: str, region: str = "us"):
+    base = f"https://{quote(token)}.bamboohr.com"
+    r = await c.get(f"{base}/careers/list")
+    if not r.ok:
+        return False, [], {"http": r.status, "error": r.error}
+    try:
+        data = r.json()
+    except ValueError:
+        return False, [], {"http": r.status, "error": "not json"}
+    res = data.get("result") if isinstance(data, dict) else None
+    if not isinstance(res, list):
+        return False, [], {"http": r.status, "error": "unexpected shape"}
+    out = []
+    for j in res:
+        loc = j.get("location") or {}
+        loc_s = ", ".join(x for x in (loc.get("city"), loc.get("state")) if x)
+        url = f"{base}/careers/{j.get('id')}"
+        out.append({"ats_job_id": str(j.get("id")), "title": (j.get("jobOpeningName") or "").strip(),
+                    "department": j.get("departmentLabel"), "location_raw": loc_s,
+                    "remote_hint": "remote" if j.get("isRemote") else None,
+                    "apply_url": url, "posting_url": url, "posted_at": None, "comp": None})
+    return True, out, {"http": r.status}
+
+
+CONNECTORS = {"greenhouse": greenhouse, "lever": lever, "ashby": ashby, "workday": workday,
+              "workable": workable, "recruitee": recruitee, "bamboohr": bamboohr}

@@ -110,10 +110,28 @@ async def workday(c: PoliteClient, token: str, region: str = "us"):
     return True, {"job_count": data.get("total")}
 
 
+def _from_connector(name):
+    async def v(c: PoliteClient, token: str, region: str = "us"):
+        from ..crawl import connectors
+        ok, jobs, info = await getattr(connectors, name)(c, token, region)
+        if not ok:
+            return False, info
+        return True, {"job_count": len(jobs), **({"board_name": info["board_name"]} if info.get("board_name") else {})}
+    return v
+
+
+workable = _from_connector("workable")
+recruitee = _from_connector("recruitee")
+bamboohr = _from_connector("bamboohr")
+
+
 VERIFIERS = {
     "greenhouse": greenhouse,
     "lever": lever,
     "ashby": ashby,
     "smartrecruiters": smartrecruiters,
     "workday": workday,
+    "workable": workable,
+    "recruitee": recruitee,
+    "bamboohr": bamboohr,
 }
