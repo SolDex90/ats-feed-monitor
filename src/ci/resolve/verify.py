@@ -18,6 +18,13 @@ def norm(s: str) -> str:
     return re.sub(r"[^a-z0-9]", "", s)
 
 
+def norm_words(s: str) -> str:
+    """Lowercase name with legal suffixes removed, words kept."""
+    s = (s or "").lower().replace("&", " and ")
+    s = re.sub(r"[.,']", "", s)
+    return re.sub(r"\b(inc|incorporated|corp|corporation|co|company|ltd|limited|llc|plc|holdings?|group|the|class [ab])\b", " ", s)
+
+
 def names_match(a: str, b: str) -> bool:
     na, nb = norm(a), norm(b)
     if not na or not nb:

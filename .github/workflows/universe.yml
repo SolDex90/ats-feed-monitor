@@ -37,6 +37,8 @@ jobs:
         run: for f in db/migrations/*.sql; do psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f "$f"; done
       - name: EDGAR public companies
         if: contains(inputs.steps, 'edgar')
+        continue-on-error: true
+        timeout-minutes: 45
         run: python -m ci.universe edgar data
       - name: Private lists and must-include
         if: contains(inputs.steps, 'seeds')

@@ -2,7 +2,8 @@
 
 - submissions.zip: name, SIC, tickers, exchanges, website, filer category for every filer.
 - companyfacts.zip: dei:EntityPublicFloat for size bands.
-- Wikidata (one SPARQL query): official website by CIK, used where EDGAR has none.
+- Websites: EDGAR's own website field; companies without one get a checked domain guess in the resolver.
+  (Wikidata's SPARQL and API endpoints are disallowed by robots.txt, so they are not used.)
 SEC fair access: declared User-Agent with contact email, well under 10 requests/second.
 """
 from __future__ import annotations
@@ -21,8 +22,6 @@ from ..http import PoliteClient, user_agent
 
 SUBMISSIONS = "https://www.sec.gov/Archives/edgar/daily-index/bulkdata/submissions.zip"
 COMPANYFACTS = "https://www.sec.gov/Archives/edgar/daily-index/xbrl/companyfacts.zip"
-WIKIDATA = "https://query.wikidata.org/sparql"
-WD_QUERY = """SELECT ?cik ?website WHERE { ?item wdt:P5531 ?cik . ?item wdt:P856 ?website . }"""
 
 
 def sec_ua() -> str:
@@ -30,20 +29,34 @@ def sec_ua() -> str:
     return f"Career Intelligence ats-feed-monitor ({contact})" if contact else user_agent()
 
 
-async def download(url: str, dest: str, ua: str) -> int:
+class Refused(RuntimeError):
+    pass
+
+
+async def download(url: str, dest: str, ua: str, attempts: int = 3, wait_s: int = 660) -> int:
+    """Stream one bulk file. SEC answers 403 'Request Rate Threshold Exceeded' when a shared
+    runner IP is over its limit; SEC lifts that after 10 minutes, so wait 11 and try again."""
     async with PoliteClient() as c:
         if not await c.robots_ok(url):
-            raise RuntimeError(f"robots.txt disallows {url}")
-    async with httpx.AsyncClient(headers={"User-Agent": ua}, timeout=600, follow_redirects=True) as cl:
-        async with cl.stream("GET", url) as r:
-            r.raise_for_status()
-            n = 0
-            with open(dest, "wb") as f:
-                async for chunk in r.aiter_bytes(1 << 20):
-                    f.write(chunk)
-                    n += len(chunk)
-    await asyncio.sleep(1.0)
-    return n
+            raise Refused(f"robots.txt disallows {url}")
+    for i in range(attempts):
+        async with httpx.AsyncClient(headers={"User-Agent": ua, "Accept-Encoding": "gzip, deflate"},
+                                     timeout=900, follow_redirects=True) as cl:
+            async with cl.stream("GET", url) as r:
+                if r.status_code in (403, 429) and i < attempts - 1:
+                    print(json.dumps({"sec_status": r.status_code, "waiting_minutes": wait_s // 60}), flush=True)
+                    await asyncio.sleep(wait_s)
+                    continue
+                if r.status_code != 200:
+                    raise Refused(f"HTTP {r.status_code} for {url}")
+                n = 0
+                with open(dest, "wb") as f:
+                    async for chunk in r.aiter_bytes(1 << 20):
+                        f.write(chunk)
+                        n += len(chunk)
+        await asyncio.sleep(1.0)
+        return n
+    raise Refused(f"gave up on {url}")
 
 
 def domain_of(url: str | None) -> str | None:
@@ -110,23 +123,6 @@ def public_floats(zip_path: str, ciks: set[str]) -> dict[str, float]:
             if vals:
                 out[cik] = float(max(vals, key=lambda v: v.get("end", ""))["val"])
     return out
-
-
-async def wikidata_websites() -> dict[str, str]:
-    async with PoliteClient() as c:
-        if not await c.robots_ok(WIKIDATA):
-            return {}
-    async with httpx.AsyncClient(headers={"User-Agent": user_agent(), "Accept": "application/sparql-results+json"},
-                                 timeout=120) as cl:
-        r = await cl.get(WIKIDATA, params={"query": WD_QUERY, "format": "json"})
-        if r.status_code != 200:
-            return {}
-        out: dict[str, str] = {}
-        for b in r.json()["results"]["bindings"]:
-            raw = re.sub(r"\D", "", b["cik"]["value"])
-            if raw:
-                out.setdefault(str(int(raw)), b["website"]["value"])
-        return out
 
 
 def size_band(float_usd: float | None, category: str | None, th: dict) -> str:

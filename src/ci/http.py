@@ -100,10 +100,12 @@ class PoliteClient:
                 rp = urllib.robotparser.RobotFileParser()
                 try:
                     r = await self._paced(parts.netloc, lambda: self.client.get(origin + "/robots.txt"))
-                    if r.status_code in (401, 403):
-                        rp.disallow_all = True          # robots access refused: treat as disallowed
+                    # RFC 9309: 4xx ("unavailable") -> crawler may access; 5xx ("unreachable") -> assume
+                    # complete disallow. A 429 is treated as unreachable (back off, do not crawl).
+                    if r.status_code == 429 or r.status_code >= 500:
+                        rp.disallow_all = True
                     elif r.status_code >= 400:
-                        rp.allow_all = True             # no robots.txt: allowed
+                        rp.allow_all = True
                     else:
                         rp.parse(r.text.splitlines())
                 except httpx.HTTPError:

@@ -1,6 +1,6 @@
 """Phase 1 command line: build the company universe and resolve job boards.
 
-python -m ci.universe edgar   <data_dir>     # SEC bulk files + Wikidata websites
+python -m ci.universe edgar   <data_dir>     # SEC bulk files (name, SIC, website, size)
 python -m ci.universe seeds   <data_dir>     # private lists + must-include
 python -m ci.universe resolve <data_dir> [--minutes N] [--retry]
 python -m ci.universe report  <data_dir>
@@ -49,8 +49,9 @@ def cmd_edgar(args):
         print(json.dumps({"companyfacts_zip_mb": round(n / 1e6)}), flush=True)
         floats = edgar.public_floats(facts, {r["cik"] for r in rows})
         os.remove(facts)
-    sites = asyncio.run(edgar.wikidata_websites())
-    print(json.dumps({"public_float_found": len(floats), "wikidata_websites": len(sites)}), flush=True)
+    sites: dict = {}
+    print(json.dumps({"public_float_found": len(floats),
+                      "with_edgar_website": sum(1 for r in rows if r["website"])}), flush=True)
     with db() as conn:
         print(json.dumps(edgar.upsert(conn, rows, floats, sites, thresholds(conn), must)), flush=True)
 

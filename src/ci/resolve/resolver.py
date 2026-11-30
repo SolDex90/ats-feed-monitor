@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 
 from ..http import PoliteClient
@@ -67,12 +68,42 @@ async def _fetch_careers(c: PoliteClient, domain: str):
     return texts, careers_url, blocked
 
 
+TITLE = re.compile(r"<title[^>]*>(.*?)</title>|property=[\"']og:site_name[\"']\s+content=[\"']([^\"']+)", re.I | re.S)
+
+
+async def guess_domain(c: PoliteClient, name: str) -> str | None:
+    """Try <slug>.com / <slug-with-hyphens>.com / <slug>.ai; accept only if the homepage title names the company."""
+    cands = slug_candidates(name, None)
+    joined = cands[0] if cands else ""
+    hyph = next((x for x in cands if "-" in x), None)
+    words = [w for w in re.split(r"[^a-z0-9]+", verify.norm_words(name)) if w][:2]
+    need = "".join(words)
+    if len(need) < 3:
+        return None
+    for d in [f"{joined}.com", f"{hyph}.com" if hyph else None, f"{joined}.ai"]:
+        if not d:
+            continue
+        r = await c.get(f"https://{d}/")
+        if not r.ok:
+            continue
+        titles = " ".join(a or b for a, b in TITLE.findall(r.text[:200000]))
+        if need in re.sub(r"[^a-z0-9]", "", titles.lower()):
+            return d
+    return None
+
+
 async def resolve_company(c: PoliteClient, co: dict) -> dict:
-    """co: {id, name, domain}. Returns {status, notes, boards:[...], careers_url}."""
+    """co: {id, name, domain}. Returns {status, notes, boards:[...], careers_url, domain_guess}."""
     boards: list[dict] = []
     notes: list[str] = []
     careers_url = None
     blocked = False
+    domain_guess = None
+    if not co.get("domain"):
+        domain_guess = await guess_domain(c, co["name"])
+        if domain_guess:
+            co = {**co, "domain": domain_guess}
+            notes.append("website found by checked guess")
     if co.get("domain"):
         texts, careers_url, blocked = await _fetch_careers(c, co["domain"])
         hits = find_hits(*texts)
@@ -83,6 +114,9 @@ async def resolve_company(c: PoliteClient, co: dict) -> dict:
                     boards.append({"ats": h.ats, "token": h.token, "region": h.region,
                                    "status": "ok" if (info.get("job_count") or 0) > 0 else "empty",
                                    "confidence": "linked_from_site", **info})
+                elif info.get("http") == -1:
+                    boards.append({"ats": h.ats, "token": h.token, "region": h.region,
+                                   "status": "robots_disallow", "confidence": "linked_from_site"})
                 else:
                     notes.append(f"{h.ats}:{h.token} failed verify ({info.get('http')})")
             else:
@@ -118,7 +152,8 @@ async def resolve_company(c: PoliteClient, co: dict) -> dict:
     verified = any(b["status"] in ("ok", "empty") for b in boards)
     status = ("resolved" if verified else "blocked" if blocked else
               "no_site" if not co.get("domain") and not boards else "unresolved")
-    return {"status": status, "notes": "; ".join(notes)[:900], "boards": boards, "careers_url": careers_url}
+    return {"status": status, "notes": "; ".join(notes)[:900], "boards": boards, "careers_url": careers_url,
+            "domain_guess": domain_guess}
 
 
 def save(db, co: dict, res: dict):
@@ -136,6 +171,10 @@ def save(db, co: dict, res: dict):
                where career.boards.company_id = excluded.company_id""",
             (co["id"], b["ats"], b["token"], b.get("region"), b["status"], b.get("board_name"),
              b.get("confidence"), b["status"], res.get("careers_url"), b.get("job_count")))
+    if res.get("domain_guess"):
+        cur.execute("""update career.companies set domain=%s, website=coalesce(website, 'https://' || %s)
+                       where id=%s and domain is null and not exists (select 1 from career.companies x where x.domain=%s)""",
+                    (res["domain_guess"], res["domain_guess"], co["id"], res["domain_guess"]))
     cur.execute("""update career.companies set resolve_status=%s, resolve_attempted_at=now(), resolve_notes=%s
                    where id=%s""", (res["status"], res["notes"], co["id"]))
     db.commit()

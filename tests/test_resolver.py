@@ -51,3 +51,27 @@ def test_workday_detect_and_verify():
                 "acme.wd5.myworkdayjobs.com/wday/cxs/acme/External/jobs": {"total": 42, "jobPostings": []}})
     r = run(c, {"id": 4, "name": "Acme", "domain": "acme.com"})
     assert r["status"] == "resolved" and r["boards"][0]["ats"] == "workday" and r["boards"][0]["job_count"] == 42
+
+def test_domain_guess_requires_title_match():
+    c = client({"zenithdata.com/": "<html><title>Zenith Data | Cloud</title></html>",
+                "zenithdata.com/careers": '<a href="https://jobs.lever.co/zenithdata">x</a>',
+                "api.lever.co/v0/postings/zenithdata": [{"id": "1"}]})
+    r = run(c, {"id": 5, "name": "Zenith Data Inc", "domain": None})
+    assert r["domain_guess"] == "zenithdata.com" and r["status"] == "resolved"
+    c = client({"zenithdata.com/": "<html><title>Parked domain</title></html>"})
+    r = run(c, {"id": 6, "name": "Zenith Data Inc", "domain": None})
+    assert r["domain_guess"] is None
+
+def test_smartrecruiters_robots_disallow_recorded():
+    def handler(req):
+        if req.url.host == "api.smartrecruiters.com" and req.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nDisallow: /\n")
+        if req.url.path == "/robots.txt":
+            return httpx.Response(404)
+        if str(req.url) == "https://acme.com/careers":
+            return httpx.Response(200, text='<a href="https://careers.smartrecruiters.com/Acme1">x</a>')
+        return httpx.Response(404)
+    c = PoliteClient(); c.min_interval = 0.0
+    c.client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    r = run(c, {"id": 7, "name": "Acme", "domain": "acme.com"})
+    assert any(b["ats"] == "smartrecruiters" and b["status"] == "robots_disallow" for b in r["boards"])
