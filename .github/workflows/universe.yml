@@ -52,6 +52,9 @@ jobs:
       - name: Form D private-company candidates
         if: contains(inputs.steps, 'formd')
         run: python scripts/formd_candidates.py data
+      - name: Manual watchlist link check
+        if: contains(inputs.steps, 'watchlist')
+        run: python scripts/watchlist_check.py data
       - name: Coverage report
         if: always() && contains(inputs.steps, 'report')
         run: python -m ci.universe report data
