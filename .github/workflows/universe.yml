@@ -49,6 +49,9 @@ jobs:
       - name: SIC candidate preview
         if: contains(inputs.steps, 'sicpreview')
         run: python scripts/sic_preview.py data
+      - name: Form D private-company candidates
+        if: contains(inputs.steps, 'formd')
+        run: python scripts/formd_candidates.py data
       - name: Coverage report
         if: always() && contains(inputs.steps, 'report')
         run: python -m ci.universe report data
@@ -56,7 +59,7 @@ jobs:
         if: always() && contains(inputs.steps, 'report')
         run: |
           cd data
-          git add reports watchlist || true
+          git add reports watchlist seeds/formd_candidates.csv || true
           if git diff --cached --quiet; then echo "no report changes"; exit 0; fi
           git -c user.name="ats-feed-monitor bot" -c user.email="noreply@users.noreply.github.com" commit -qm "Coverage report ${{ github.run_id }}"
           git push -q
