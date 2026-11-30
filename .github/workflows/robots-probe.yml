@@ -16,4 +16,7 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
       - run: pip install -q "httpx==0.28.1" "pyyaml==6.0.2" "psycopg[binary]==3.2.3"
-      - run: python scripts/robots_probe.py ${{ inputs.urls }}
+      - if: ${{ !startsWith(inputs.urls, 'verify ') }}
+        run: python scripts/robots_probe.py ${{ inputs.urls }}
+      - if: ${{ startsWith(inputs.urls, 'verify ') }}
+        run: python scripts/verify_probe.py $(echo "${{ inputs.urls }}" | cut -d' ' -f2-)
