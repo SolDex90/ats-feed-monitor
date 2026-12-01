@@ -55,6 +55,9 @@ jobs:
       - name: Manual watchlist link check
         if: contains(inputs.steps, 'watchlist')
         run: python scripts/watchlist_check.py data
+      - name: Preference match preview
+        if: contains(inputs.steps, 'matchpreview')
+        run: python scripts/match_preview.py data
       - name: Coverage report
         if: always() && contains(inputs.steps, 'report')
         run: python -m ci.universe report data
