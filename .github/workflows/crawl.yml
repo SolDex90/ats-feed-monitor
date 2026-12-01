@@ -3,6 +3,7 @@ name: crawl
 on:
   schedule:
     - cron: "17 10 * * *"     # 10:17 UTC = 5:17 AM ET
+    - cron: "47 13 * * *"     # backup: runs only if the morning run did not finish (GitHub sometimes drops schedules)
   workflow_dispatch:
     inputs:
       limit:
@@ -33,12 +34,13 @@ jobs:
       - name: Apply migrations
         run: for f in db/migrations/*.sql; do psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f "$f"; done
       - name: Collect jobs
-        run: python -m ci.crawl.run data ${{ inputs.limit && format('--limit {0}', inputs.limit) || '' }}
+        run: python -m ci.crawl.run data ${{ inputs.limit && format('--limit {0}', inputs.limit) || '' }} ${{ github.event.schedule == '47 13 * * *' && '--skip-if-done' || '' }}
       - name: Save digest to private data repo
         if: always()
         run: |
           cd data
+          git config user.name "ats-feed-monitor bot"; git config user.email "noreply@users.noreply.github.com"
           git add digest || true
           if git diff --cached --quiet; then echo "no digest changes"; exit 0; fi
-          git -c user.name="ats-feed-monitor bot" -c user.email="noreply@users.noreply.github.com" commit -qm "Crawl digest ${{ github.run_id }}"
-          git pull -q --rebase && git push -q
+          git commit -qm "Crawl digest ${{ github.run_id }}"
+          for i in 1 2 3; do git pull -q --rebase && git push -q && exit 0; sleep $((i * 10)); done; exit 1

@@ -230,8 +230,15 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("data_dir")
     p.add_argument("--limit", type=int, default=None)
+    p.add_argument("--skip-if-done", action="store_true", help="backup schedule: skip if a run finished in the last 12 h")
     a = p.parse_args()
     with connect() as db:
+        if a.skip_if_done:
+            n = db.execute("""select count(*) from career.crawl_runs where kind='crawl' and boards_ok > 0
+                              and finished_at > now() - interval '12 hours'""").fetchone()[0]
+            if n:
+                print(json.dumps({"skipped": "a run already finished in the last 12 hours"}), flush=True)
+                return
         st = asyncio.run(crawl(db, a.data_dir, a.limit))
     print(json.dumps(st), flush=True)
 
