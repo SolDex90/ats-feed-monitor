@@ -124,13 +124,21 @@ match_ids = {m["job_id"] for m in M["matches"]}
 cnt["matches_explicit_ote_200k_plus"] = sum(1 for e in explicit if any(m["company"] == e["company"] and m["title"] == e["title"] for m in M["matches"]))
 
 # 2) top 20: individual-contributor families first, disclosed pay high first, max 2 per company
-order = {"strategic_ae": 0, "enterprise_ae": 0, "partner_alliances": 1, "channel": 1, "sales_leadership": 2}
+LEAD = re.compile(r"\b(sales manager|manager, |director, (enterprise |strategic )?sales|sales director|head of|vice president|"
+                  r"\bvp\b|rvp|avp|svp|sales leader|team lead|regional director|area director|area sales director)", re.I)
+IC_OK = re.compile(r"account director|partner(ships)? manager|channel manager|alliances? manager|partner director|alliance director", re.I)
+def rank_group(m):
+    t = m["title"]
+    if LEAD.search(t) and not IC_OK.search(t):
+        return 2                                   # people-management roles last (profile is an individual contributor)
+    return 0 if m["family"] in ("enterprise_ae", "strategic_ae") or re.search(r"account (executive|director)", t, re.I) else 1
+order = None
 def pay_of(m):
     d = D.get(key_by_id.get(m["job_id"], ()), {})
     txt = (d.get("comp_summary") or "") + "\n" + (d.get("text") or "")
     return ote_max(txt), (m["comp_max"] or 0)
 cands = [m for m in M["matches"] if m["job_id"] in open_ids]
-cands.sort(key=lambda m: (order.get(m["family"], 3), -(pay_of(m)[0] or pay_of(m)[1] or 0), m["company"]))
+cands.sort(key=lambda m: (rank_group(m), -(pay_of(m)[0] or pay_of(m)[1] or 0), m["company"]))
 top, per = [], {}
 for m in cands:
     if per.get(m["company"], 0) >= 2:
@@ -140,7 +148,7 @@ for m in cands:
     deg, travel, resp = facts(d.get("text"))
     o, cm = pay_of(m)
     top.append({"company": m["company"], "title": m["title"], "location": d.get("location") or m["location"],
-                "where": m["where"], "family": m["family"],
+                "where": m["where"], "family": m["family"], "role_type": ["individual contributor (AE)", "individual contributor (partner/channel)", "people manager"][rank_group(m)],
                 "pay_listed": d.get("comp_summary") or (f"${m['comp_min']:,.0f} - ${m['comp_max']:,.0f}" if m["comp_max"] else "not disclosed"),
                 "ote_in_text": o, "degree": deg, "travel": travel, "responsibilities": resp,
                 "apply_url": m["apply_url"], "posting_url": d.get("url")})
