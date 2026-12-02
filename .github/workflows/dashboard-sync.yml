@@ -1,0 +1,61 @@
+name: dashboard-sync
+# Builds the Command Center job dashboard files after a SUCCESSFUL daily collection.
+# Separate from the crawler: read-only toward the database, never changes collection. Approved by the owner 2026-12-02.
+on:
+  workflow_run:
+    workflows: [crawl]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Rebuild even if today's files exist (true/false)"
+        default: "false"
+permissions:
+  contents: read
+concurrency: dashboard-sync
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      CONTACT_EMAIL: ${{ secrets.CONTACT_EMAIL }}
+      PYTHONPATH: src
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out private data repo
+        uses: actions/checkout@v4
+        with:
+          repository: SolDex90/career-intel-data
+          token: ${{ secrets.DATA_REPO_TOKEN }}
+          path: data
+      - name: Skip if today's dashboard files already exist
+        id: gate
+        run: |
+          d=$(date -u +%F)
+          if [ "${{ inputs.force }}" != "true" ] && [ -f data/cc/manifest.json ] && grep -q "\"snapshot_date\": \"$d\"" data/cc/manifest.json; then
+            echo "already built for $d"; echo "skip=true" >> "$GITHUB_OUTPUT"; else echo "skip=false" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/setup-python@v5
+        if: steps.gate.outputs.skip != 'true'
+        with: { python-version: '3.12' }
+      - if: steps.gate.outputs.skip != 'true'
+        run: pip install -q "httpx==0.28.1" "psycopg[binary]==3.2.3" "pyyaml==6.0.2"
+      - name: Preference matches (read-only)
+        if: steps.gate.outputs.skip != 'true'
+        run: python scripts/match_preview.py data
+      - name: Workspace snapshot (read-only)
+        if: steps.gate.outputs.skip != 'true'
+        run: python scripts/workspace_snapshot.py data
+      - name: Dashboard files
+        if: steps.gate.outputs.skip != 'true'
+        run: python scripts/cc_parts.py data
+      - name: Save to private data repo
+        if: steps.gate.outputs.skip != 'true'
+        run: |
+          cd data
+          git config user.name "ats-feed-monitor bot"; git config user.email "noreply@users.noreply.github.com"
+          git add reports cc
+          if git diff --cached --quiet; then echo "no changes"; exit 0; fi
+          git commit -qm "Dashboard sync ${{ github.run_id }}"
+          for i in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done

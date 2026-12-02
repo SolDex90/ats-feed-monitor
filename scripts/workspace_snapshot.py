@@ -267,5 +267,7 @@ out = {"built_at": now.isoformat(), "generated": day, "match_file": os.path.base
                                             "by_size_band_verified", "by_industry_verified", "by_source")},
        "counts": cnt, "companies": companies, "jobs": jobs}
 os.makedirs(os.path.join(data_dir, "reports"), exist_ok=True)
-json.dump(out, open(os.path.join(data_dir, "reports", f"workspace-snapshot-{day}.json"), "w"), indent=1, default=str)
+import gzip  # dated, compressed copy kept permanently in the private repo; cc_parts.py builds the dashboard files from it
+with gzip.open(os.path.join(data_dir, "reports", f"workspace-snapshot-{day}.json.gz"), "wt") as fh:
+    json.dump(out, fh, default=str)
 print(json.dumps({"jobs": len(jobs), "companies": len(companies), "runs": len(runs), **cnt}), flush=True)
