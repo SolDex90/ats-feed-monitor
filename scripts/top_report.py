@@ -31,33 +31,36 @@ def text_of(h):
 
 async def fetch_all():
     out = {}
-    async with PoliteClient() as c:
+    async with PoliteClient(max_bytes=60_000_000) as c:
         async def one(ats, token, region):
-            if ats == "greenhouse":
-                host = "boards-api.greenhouse.io" if region == "us" else "boards-api.eu.greenhouse.io"
-                r = await c.get(f"https://{host}/v1/boards/{quote(token)}/jobs?content=true")
-                if r.ok:
-                    for j in r.json().get("jobs", []):
-                        out[(ats, token, str(j["id"]))] = {"text": text_of(j.get("content")),
-                                                           "url": j.get("absolute_url"), "location": (j.get("location") or {}).get("name")}
-            elif ats == "lever":
-                host = "api.lever.co" if region == "us" else "api.eu.lever.co"
-                r = await c.get(f"https://{host}/v0/postings/{quote(token)}?mode=json")
-                if r.ok:
-                    for j in r.json():
-                        parts = [j.get("descriptionPlain") or ""] + \
-                                [f"{l.get('text')}:\n{text_of(l.get('content'))}" for l in (j.get("lists") or [])] + \
-                                [j.get("additionalPlain") or ""]
-                        out[(ats, token, str(j["id"]))] = {"text": "\n".join(parts), "url": j.get("hostedUrl"),
-                                                           "location": (j.get("categories") or {}).get("location")}
-            else:
-                r = await c.get(f"https://api.ashbyhq.com/posting-api/job-board/{quote(token)}?includeCompensation=true")
-                if r.ok:
-                    for j in r.json().get("jobs", []):
-                        comp = (j.get("compensation") or {}).get("compensationTierSummary") or ""
-                        out[(ats, token, str(j["id"]))] = {"text": (j.get("descriptionPlain") or text_of(j.get("descriptionHtml"))),
-                                                           "comp_summary": comp, "url": j.get("jobUrl"),
-                                                           "location": j.get("location"), "remote": j.get("isRemote")}
+          try:
+              if ats == "greenhouse":
+                  host = "boards-api.greenhouse.io" if region == "us" else "boards-api.eu.greenhouse.io"
+                  r = await c.get(f"https://{host}/v1/boards/{quote(token)}/jobs?content=true")
+                  if r.ok:
+                      for j in r.json().get("jobs", []):
+                          out[(ats, token, str(j["id"]))] = {"text": text_of(j.get("content")),
+                                                             "url": j.get("absolute_url"), "location": (j.get("location") or {}).get("name")}
+              elif ats == "lever":
+                  host = "api.lever.co" if region == "us" else "api.eu.lever.co"
+                  r = await c.get(f"https://{host}/v0/postings/{quote(token)}?mode=json")
+                  if r.ok:
+                      for j in r.json():
+                          parts = [j.get("descriptionPlain") or ""] + \
+                                  [f"{l.get('text')}:\n{text_of(l.get('content'))}" for l in (j.get("lists") or [])] + \
+                                  [j.get("additionalPlain") or ""]
+                          out[(ats, token, str(j["id"]))] = {"text": "\n".join(parts), "url": j.get("hostedUrl"),
+                                                             "location": (j.get("categories") or {}).get("location")}
+              else:
+                  r = await c.get(f"https://api.ashbyhq.com/posting-api/job-board/{quote(token)}?includeCompensation=true")
+                  if r.ok:
+                      for j in r.json().get("jobs", []):
+                          comp = (j.get("compensation") or {}).get("compensationTierSummary") or ""
+                          out[(ats, token, str(j["id"]))] = {"text": (j.get("descriptionPlain") or text_of(j.get("descriptionHtml"))),
+                                                             "comp_summary": comp, "url": j.get("jobUrl"),
+                                                             "location": j.get("location"), "remote": j.get("isRemote")}
+          except ValueError:
+              print(json.dumps({'unparsed_board': ats}), flush=True)
         await asyncio.gather(*(one(*b) for b in boards))
     return out
 
