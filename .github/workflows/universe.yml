@@ -58,6 +58,9 @@ jobs:
       - name: Preference match preview
         if: contains(inputs.steps, 'matchpreview')
         run: python scripts/match_preview.py data
+      - name: Top matches report (read-only)
+        if: contains(inputs.steps, 'topreport')
+        run: python scripts/top_report.py data
       - name: Coverage report
         if: always() && contains(inputs.steps, 'report')
         run: python -m ci.universe report data
