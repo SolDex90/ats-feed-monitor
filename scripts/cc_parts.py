@@ -5,7 +5,7 @@ import glob, gzip, html, json, os, sys
 
 data_dir = sys.argv[1]
 snaps = sorted(glob.glob(os.path.join(data_dir, "reports", "workspace-snapshot-*.json*")),
-               key=lambda p: os.path.basename(p).split(".")[0])
+               key=lambda p: (os.path.basename(p).split(".")[0], p.endswith(".gz")))  # same day: prefer the newer .gz output
 src = snaps[-1]
 d = json.load(gzip.open(src, "rt") if src.endswith(".gz") else open(src))
 
