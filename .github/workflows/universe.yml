@@ -61,6 +61,9 @@ jobs:
       - name: Top matches report (read-only)
         if: contains(inputs.steps, 'topreport')
         run: python scripts/top_report.py data
+      - name: Command Center workspace snapshot (read-only)
+        if: contains(inputs.steps, 'wssnap')
+        run: python scripts/workspace_snapshot.py data
       - name: Coverage report
         if: always() && contains(inputs.steps, 'report')
         run: python -m ci.universe report data
