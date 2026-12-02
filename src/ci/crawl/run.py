@@ -45,11 +45,14 @@ def load_settings(data_dir: str) -> dict:
 def process_board(db, b: dict, ok: bool, raws: list, info: dict, cfg: dict, run_id: int, st: dict):
     cur = db.cursor()
     if not ok:
-        robots = info.get("http") == -1
-        cur.execute("""update career.boards set last_crawled_at=now(), last_http_status=%s,
-                         consecutive_failures=consecutive_failures+1,
-                         status = case when consecutive_failures+1 >= 3 then 'broken'::career.board_status else status end
-                       where id=%s""", (info.get("http"), b["id"]))
+        robots = info.get("http") == -1   # robots.txt said no (or answered 429/5xx): back off, retry tomorrow
+        if robots:
+            cur.execute("update career.boards set last_crawled_at=now(), last_http_status=-1 where id=%s", (b["id"],))
+        else:
+            cur.execute("""update career.boards set last_crawled_at=now(), last_http_status=%s,
+                             consecutive_failures=consecutive_failures+1,
+                             status = case when consecutive_failures+1 >= 3 then 'broken'::career.board_status else status end
+                           where id=%s""", (info.get("http"), b["id"]))
         cur.execute("insert into career.crawl_errors (run_id, board_id, http_status, error) values (%s,%s,%s,%s)",
                     (run_id, b["id"], info.get("http"), (info.get("error") or "")[:300]))
         db.commit()
@@ -146,7 +149,8 @@ async def crawl(db, data_dir: str, limit: int | None = None, concurrency: int = 
     db.commit()
     cur.execute(f"""select b.id, b.company_id, b.ats, b.token, coalesce(b.region,'us'), b.last_success_at, c.name
                     from career.boards b join career.companies c on c.id=b.company_id
-                    where b.status in ('ok','empty') and b.ats = any(%s) and c.status in ('active','review')
+                    where (b.status in ('ok','empty') or (b.status='broken' and b.last_http_status=-1))
+                      and b.ats = any(%s) and c.status in ('active','review')
                     order by b.id {'limit %d' % limit if limit else ''}""", (list(CONNECTORS),))
     boards = [dict(zip(("id", "company_id", "ats", "token", "region", "last_success_at", "company_name"), r))
               for r in cur.fetchall()]

@@ -113,3 +113,14 @@ def test_location_rules():
     assert parse_location("Remote", None)[3] == "unknown"
     assert parse_location("Remote - US", None)[3] == "remote_us"
     assert parse_location("Sarasota, FL", None)[:3] == ("Sarasota", "FL", "US")
+
+
+def test_robots_backoff_never_breaks_board(env, monkeypatch):
+    db, d, bid = env
+    async def blocked(c, token, region="us"):
+        return False, [], {"http": -1, "error": "robots.txt disallows"}
+    monkeypatch.setitem(crawl_run.CONNECTORS, "greenhouse", blocked)
+    for _ in range(4):
+        st = go(db, d)
+    assert st["boards_skipped_robots"] == 1
+    assert q(db, "select status, consecutive_failures from career.boards")[0] == ("ok", 0)
