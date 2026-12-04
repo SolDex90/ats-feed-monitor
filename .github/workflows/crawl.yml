@@ -1,9 +1,10 @@
 name: crawl
-# Daily collection from verified official job-board feeds. Approved by the owner 2026-11-30.
+# Collection from verified official job-board feeds. Approved by the owner 2026-11-30.
+# Twice weekly (Mondays and Thursdays) since 2026-12-04 at the owner's request; was daily.
 on:
   schedule:
-    - cron: "17 10 * * *"     # 10:17 UTC = 5:17 AM ET
-    - cron: "47 13 * * *"     # backup: runs only if the morning run did not finish (GitHub sometimes drops schedules)
+    - cron: "17 10 * * 1,4"   # Mon + Thu 10:17 UTC = 5:17 AM ET
+    - cron: "47 13 * * 1,4"   # backup: runs only if the morning run did not finish (GitHub sometimes drops schedules)
   workflow_dispatch:
     inputs:
       limit:
@@ -34,7 +35,7 @@ jobs:
       - name: Apply migrations
         run: for f in db/migrations/*.sql; do psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f "$f"; done
       - name: Collect jobs
-        run: python -m ci.crawl.run data ${{ inputs.limit && format('--limit {0}', inputs.limit) || '' }} ${{ github.event.schedule == '47 13 * * *' && '--skip-if-done' || '' }}
+        run: python -m ci.crawl.run data ${{ inputs.limit && format('--limit {0}', inputs.limit) || '' }} ${{ github.event.schedule == '47 13 * * 1,4' && '--skip-if-done' || '' }}
       - name: Save digest to private data repo
         if: always()
         run: |
